@@ -1,0 +1,42 @@
+on:
+  repository_dispatch:
+    types: [ fraud-check ]
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        java: [11, 17]
+
+    steps:
+      - name: Run Tests
+        run: echo "Running tests on Java ${{ matrix.java }}"
+
+  deploy-staging:
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Deploy to staging
+        run: |
+          echo "Deploying to staging"
+          exit 1   # simulate failure
+
+  rollback-and-notify:
+    needs: deploy-staging
+    if: failure()
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Rollback Fraud Detection (Jenkins/K8s)
+        run: |
+          ssh ubuntu@AGENT_IP "kubectl rollout undo deployment/fraud-app"
+
+      - name: Create GitHub Issue
+        run: |
+          curl -X POST https://api.github.com/repos/Manjunath-Kapanaiah/Fraud-Detection/issues \
+          -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" \
+          -d '{
+            "title": "Production Failure - Rollback Triggered",
+            "body": "Transaction service failed in staging. Fraud detection rolled back."
+          }'
